@@ -9,6 +9,7 @@ from typing import Any, cast
 
 import httpx
 
+from memu.llm.backends.anthropic import AnthropicLLMBackend
 from memu.llm.backends.base import LLMBackend
 from memu.llm.backends.doubao import DoubaoLLMBackend
 from memu.llm.backends.grok import GrokBackend
@@ -70,6 +71,7 @@ class _OpenRouterEmbeddingBackend(_EmbeddingBackend):
 logger = logging.getLogger(__name__)
 
 LLM_BACKENDS: dict[str, Callable[[], LLMBackend]] = {
+    AnthropicLLMBackend.name: AnthropicLLMBackend,
     OpenAILLMBackend.name: OpenAILLMBackend,
     DoubaoLLMBackend.name: DoubaoLLMBackend,
     GrokBackend.name: GrokBackend,
@@ -125,18 +127,13 @@ class HTTPLLMClient:
         temperature: float = 0.2,
     ) -> tuple[str, dict[str, Any]]:
         """Generic chat completion."""
-        messages: list[dict[str, Any]] = []
-        if system_prompt is not None:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
-
-        payload: dict[str, Any] = {
-            "model": self.chat_model,
-            "messages": messages,
-            "temperature": temperature,
-        }
-        if max_tokens is not None:
-            payload["max_tokens"] = max_tokens
+        payload = self.backend.build_chat_payload(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            chat_model=self.chat_model,
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
 
         async with httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout) as client:
             resp = await client.post(self.summary_endpoint, json=payload, headers=self._headers())
@@ -277,7 +274,7 @@ class HTTPLLMClient:
             return result or "", raw_response
 
     def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.api_key}"}
+        return self.backend.headers(self.api_key)
 
     def _load_backend(self, provider: str) -> LLMBackend:
         factory = LLM_BACKENDS.get(provider)
@@ -287,6 +284,12 @@ class HTTPLLMClient:
         return factory()
 
     def _load_embedding_backend(self, provider: str) -> _EmbeddingBackend:
+        if provider == "anthropic":
+            msg = (
+                "Anthropic does not provide an embeddings API. "
+                "Use a separate 'embedding' LLM profile with an OpenAI-compatible provider."
+            )
+            raise ValueError(msg)
         backends: dict[str, type[_EmbeddingBackend]] = {
             _OpenAIEmbeddingBackend.name: _OpenAIEmbeddingBackend,
             _DoubaoEmbeddingBackend.name: _DoubaoEmbeddingBackend,

@@ -135,6 +135,15 @@ class LLMConfig(BaseModel):
                 self.api_key = "XAI_API_KEY"
             if self.chat_model == "gpt-4o-mini":
                 self.chat_model = "grok-2-latest"
+        elif self.provider == "anthropic":
+            if self.base_url == "https://api.openai.com/v1":
+                self.base_url = "https://api.anthropic.com"
+            if self.api_key == "OPENAI_API_KEY":
+                self.api_key = "ANTHROPIC_API_KEY"
+            if self.chat_model == "gpt-4o-mini":
+                self.chat_model = "claude-sonnet-4-20250514"
+            if self.client_backend == "sdk":
+                self.client_backend = "httpx"
         return self
 
 
